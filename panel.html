@@ -1,0 +1,777 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>PhoneHost Panel</title>
+<style>
+  :root {
+    --bg: #0b0e14;
+    --panel: #121722;
+    --panel2: #171d2b;
+    --border: #252e42;
+    --text: #e6edf7;
+    --muted: #8a97b1;
+    --accent: #3b82f6;
+    --green: #22c55e;
+    --red: #ef4444;
+    --yellow: #f59e0b;
+    --mono: ui-monospace, SFMono-Regular, Menlo, Consolas, "Liberation Mono", monospace;
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0; background: var(--bg); color: var(--text);
+    font-family: Inter, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+    font-size: 14px; min-height: 100vh; display: flex; flex-direction: column;
+  }
+  button, input, select, textarea { font: inherit; color: inherit; }
+  button {
+    cursor: pointer; border: 1px solid var(--border); background: var(--panel2);
+    border-radius: 8px; padding: 7px 13px; font-weight: 600; transition: .15s;
+  }
+  button:hover { border-color: #3d4b69; background: #1e2638; }
+  button:disabled { opacity: .45; cursor: not-allowed; }
+  .btn-green { background: #16a34a; border-color: #15803d; color: #fff; }
+  .btn-green:hover { background: #15803d; }
+  .btn-red { background: #dc2626; border-color: #b91c1c; color: #fff; }
+  .btn-red:hover { background: #b91c1c; }
+  .btn-blue { background: #2563eb; border-color: #1d4ed8; color: #fff; }
+  .btn-blue:hover { background: #1d4ed8; }
+  .btn-sm { padding: 5px 10px; font-size: 12px; border-radius: 6px; }
+  input, select, textarea {
+    background: #0d1119; border: 1px solid var(--border); border-radius: 8px;
+    padding: 8px 11px; outline: none;
+  }
+  input:focus, textarea:focus { border-color: var(--accent); }
+
+  header {
+    display: flex; align-items: center; justify-content: space-between; gap: 12px;
+    padding: 12px 20px; background: var(--panel); border-bottom: 1px solid var(--border);
+    flex-wrap: wrap;
+  }
+  .brand { display: flex; align-items: center; gap: 12px; }
+  .logo {
+    width: 32px; height: 32px; border-radius: 8px; background: linear-gradient(135deg, #3b82f6, #8b5cf6);
+    display: grid; place-items: center; font-weight: 800; font-family: var(--mono);
+  }
+  .status-pill {
+    display: inline-flex; align-items: center; gap: 6px; padding: 4px 10px;
+    border-radius: 999px; font-size: 12px; font-weight: 700; letter-spacing: .04em;
+    background: #1f2937; color: #9ca3af; border: 1px solid var(--border);
+  }
+  .status-pill .dot { width: 8px; height: 8px; border-radius: 50%; background: #6b7280; }
+  .status-pill.running { background: rgba(34,197,94,.12); color: #4ade80; border-color: rgba(34,197,94,.35); }
+  .status-pill.running .dot { background: #22c55e; box-shadow: 0 0 8px #22c55e; }
+  .status-pill.starting { background: rgba(245,158,11,.12); color: #fbbf24; border-color: rgba(245,158,11,.35); }
+  .status-pill.starting .dot { background: #f59e0b; }
+
+  .top-actions { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+  .tunnel-chip {
+    display: flex; align-items: center; gap: 6px; padding: 5px 10px; border-radius: 8px;
+    background: #0d1119; border: 1px solid var(--border); font-family: var(--mono); font-size: 12px;
+    max-width: 340px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+  }
+
+  .layout { display: flex; flex: 1; min-height: 0; }
+  nav {
+    width: 210px; background: var(--panel); border-right: 1px solid var(--border);
+    padding: 14px 10px; display: flex; flex-direction: column; gap: 6px; flex-shrink: 0;
+  }
+  .nav-btn {
+    text-align: left; background: transparent; border: 1px solid transparent; padding: 10px 12px;
+    border-radius: 8px; color: var(--muted); font-weight: 600; display: flex; align-items: center; gap: 9px;
+  }
+  .nav-btn:hover { background: var(--panel2); color: var(--text); }
+  .nav-btn.active { background: rgba(59,130,246,.14); border-color: rgba(59,130,246,.35); color: #93c5fd; }
+
+  main { flex: 1; padding: 18px; overflow-y: auto; max-width: 1400px; width: 100%; margin: 0 auto; }
+  .tab { display: none; flex-direction: column; gap: 16px; }
+  .tab.active { display: flex; }
+
+  .stats-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(210px, 1fr)); gap: 12px; }
+  .card {
+    background: var(--panel); border: 1px solid var(--border); border-radius: 12px; padding: 14px 16px;
+  }
+  .stat-label { font-size: 11px; text-transform: uppercase; letter-spacing: .06em; color: var(--muted); font-weight: 700; }
+  .stat-val { font-size: 20px; font-weight: 700; margin-top: 6px; font-family: var(--mono); }
+  .stat-sub { font-size: 12px; color: var(--muted); margin-top: 4px; }
+  .bar { height: 6px; background: #0d1119; border-radius: 99px; overflow: hidden; margin-top: 8px; }
+  .bar > div { height: 100%; background: var(--accent); transition: width .3s; }
+
+  .console-wrap { display: flex; flex-direction: column; background: var(--panel); border: 1px solid var(--border); border-radius: 12px; overflow: hidden; }
+  .console-head {
+    display: flex; align-items: center; justify-content: space-between; padding: 10px 14px;
+    background: var(--panel2); border-bottom: 1px solid var(--border); gap: 8px; flex-wrap: wrap;
+  }
+  .console-body {
+    height: 390px; overflow-y: auto; background: #07090d; padding: 12px 14px;
+    font-family: var(--mono); font-size: 12.5px; line-height: 1.5; white-space: pre-wrap; word-break: break-word;
+  }
+  .log-line.stderr { color: #f87171; }
+  .log-line.system { color: #60a5fa; }
+  .log-line.shell { color: #a7f3d0; }
+  .log-line.stdin { color: #fde047; }
+  .console-input-row {
+    display: flex; gap: 8px; padding: 10px 12px; background: #0d1119; border-top: 1px solid var(--border);
+  }
+  .console-input-row input { flex: 1; font-family: var(--mono); font-size: 13px; border: none; background: transparent; padding: 4px 6px; }
+
+  .row { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; }
+  .grow { flex: 1; min-width: 180px; }
+
+  table { width: 100%; border-collapse: collapse; }
+  th, td { text-align: left; padding: 9px 10px; border-bottom: 1px solid var(--border); font-size: 13px; }
+  th { color: var(--muted); font-size: 11px; text-transform: uppercase; letter-spacing: .05em; }
+  tr:hover td { background: rgba(255,255,255,.02); }
+  .fname { display: inline-flex; align-items: center; gap: 8px; cursor: pointer; font-family: var(--mono); }
+  .fname:hover { color: #93c5fd; text-decoration: underline; }
+
+  .editor-wrap { display: flex; flex-direction: column; gap: 10px; }
+  .editor-box { display: flex; border: 1px solid var(--border); border-radius: 10px; overflow: hidden; background: #090c12; height: 460px; }
+  .line-nums {
+    width: 48px; padding: 12px 6px; text-align: right; font-family: var(--mono); font-size: 13px;
+    line-height: 1.5; color: #52607a; background: #0d1119; border-right: 1px solid var(--border);
+    user-select: none; overflow: hidden;
+  }
+  #code-editor {
+    flex: 1; border: none; border-radius: 0; resize: none; padding: 12px;
+    font-family: var(--mono); font-size: 13px; line-height: 1.5; background: transparent; tab-size: 2;
+  }
+
+  .pkg-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(230px, 1fr)); gap: 12px; }
+  .pkg-card { display: flex; justify-content: space-between; align-items: center; gap: 10px; }
+  .badge-ok { color: #4ade80; font-size: 12px; font-family: var(--mono); }
+  .badge-no { color: #f87171; font-size: 12px; font-family: var(--mono); }
+
+  #auth-overlay {
+    position: fixed; inset: 0; background: rgba(7,9,13,.94); display: none; place-items: center; z-index: 99;
+  }
+  #auth-overlay.show { display: grid; }
+  .toast {
+    position: fixed; bottom: 18px; right: 18px; background: var(--panel2); border: 1px solid var(--border);
+    padding: 10px 14px; border-radius: 10px; font-size: 13px; z-index: 100; display: none;
+  }
+  .toast.show { display: block; }
+
+  @media (max-width: 760px) {
+    .layout { flex-direction: column; }
+    nav { width: 100%; flex-direction: row; overflow-x: auto; border-right: none; border-bottom: 1px solid var(--border); padding: 8px; }
+    .nav-btn { white-space: nowrap; padding: 8px 10px; }
+    .console-body { height: 300px; }
+  }
+</style>
+</head>
+<body>
+
+<div id="auth-overlay">
+  <div class="card" style="width:320px; display:flex; flex-direction:column; gap:12px;">
+    <h3 style="margin:0;">PhoneHost Login</h3>
+    <input id="login-pass" type="password" placeholder="Nhập mật khẩu panel..." />
+    <button class="btn-blue" onclick="doLogin()">Đăng nhập</button>
+    <div id="login-err" style="color:#f87171; font-size:12px;"></div>
+  </div>
+</div>
+
+<header>
+  <div class="brand">
+    <div class="logo">&gt;_</div>
+    <div>
+      <div style="display:flex; align-items:center; gap:10px;">
+        <strong id="hdr-name" style="font-size:16px;">PhoneHost</strong>
+        <span id="status-pill" class="status-pill"><span class="dot"></span><span id="status-text">STOPPED</span></span>
+      </div>
+      <div id="hdr-root" style="font-size:11px; color:var(--muted); font-family:var(--mono); margin-top:2px;">...</div>
+    </div>
+  </div>
+
+  <div class="top-actions">
+    <div class="tunnel-chip" id="tunnel-chip" title="Click để copy link tunnel" onclick="copyTunnel()" style="cursor:pointer;">
+      <span>🌐</span><span id="tunnel-text">local only</span>
+    </div>
+    <button class="btn-green" id="btn-start" onclick="appAction('start')">▶ START</button>
+    <button id="btn-restart" onclick="appAction('restart')">↻ RESTART</button>
+    <button class="btn-red" id="btn-stop" onclick="appAction('stop')">■ STOP</button>
+  </div>
+</header>
+
+<div class="layout">
+  <nav>
+    <button class="nav-btn active" data-tab="overview" onclick="switchTab('overview')">▣ Overview & Console</button>
+    <button class="nav-btn" data-tab="files" onclick="switchTab('files')">📁 Files & Editor</button>
+    <button class="nav-btn" data-tab="packages" onclick="switchTab('packages')">📦 Packages (Termux)</button>
+    <button class="nav-btn" data-tab="settings" onclick="switchTab('settings')">⚙ Settings</button>
+  </nav>
+
+  <main>
+    <!-- OVERVIEW -->
+    <section id="tab-overview" class="tab active">
+      <div class="stats-grid">
+        <div class="card">
+          <div class="stat-label">RAM Memory</div>
+          <div class="stat-val" id="stat-ram">--</div>
+          <div class="bar"><div id="bar-ram" style="width:0%"></div></div>
+          <div class="stat-sub" id="stat-ram-sub">--</div>
+        </div>
+        <div class="card">
+          <div class="stat-label">CPU Load</div>
+          <div class="stat-val" id="stat-cpu">--</div>
+          <div class="bar"><div id="bar-cpu" style="width:0%; background:#8b5cf6;"></div></div>
+          <div class="stat-sub" id="stat-cpu-sub">--</div>
+        </div>
+        <div class="card">
+          <div class="stat-label">Storage (Server)</div>
+          <div class="stat-val" id="stat-disk">--</div>
+          <div class="bar"><div id="bar-disk" style="width:0%; background:#22c55e;"></div></div>
+          <div class="stat-sub" id="stat-disk-sub">--</div>
+        </div>
+        <div class="card">
+          <div class="stat-label">Network / Uptime</div>
+          <div class="stat-val" id="stat-net">--</div>
+          <div class="stat-sub" id="stat-net-sub">Uptime: --</div>
+        </div>
+      </div>
+
+      <div class="card row">
+        <span style="color:var(--muted); font-size:12px; font-weight:700;">STARTUP CMD:</span>
+        <input id="quick-startup" class="grow" style="font-family:var(--mono);" placeholder="vd: node index.js hoặc python main.py" />
+        <button class="btn-blue btn-sm" onclick="saveQuickStartup()">Save CMD</button>
+      </div>
+
+      <div class="console-wrap">
+        <div class="console-head">
+          <div class="row">
+            <strong style="font-size:12px; letter-spacing:.05em; color:var(--muted);">CONSOLE</strong>
+            <select id="cmd-mode" class="btn-sm" style="padding:4px 8px;">
+              <option value="shell">Shell ($ bash)</option>
+              <option value="stdin">App Stdin (&gt;)</option>
+            </select>
+            <button id="btn-abort-shell" class="btn-red btn-sm" style="display:none;" onclick="abortShell()">Abort Shell</button>
+          </div>
+          <div class="row">
+            <button class="btn-sm" onclick="copyConsole()">Copy Log</button>
+            <button class="btn-sm" onclick="clearConsole()">Clear</button>
+          </div>
+        </div>
+        <div id="console-body" class="console-body"></div>
+        <form class="console-input-row" onsubmit="sendConsoleCmd(event)">
+          <span id="prompt-char" style="color:#4ade80; font-family:var(--mono); align-self:center;">$</span>
+          <input id="console-input" placeholder="Nhập lệnh Termux (vd: ls, npm i, node -v) hoặc gửi stdin cho app..." autocomplete="off" />
+          <button type="submit" class="btn-blue btn-sm">Send</button>
+        </form>
+      </div>
+    </section>
+
+    <!-- FILES -->
+    <section id="tab-files" class="tab">
+      <div class="card row" style="justify-content:space-between;">
+        <div class="row">
+          <button class="btn-sm" onclick="goParentDir()">⬆ Up</button>
+          <span id="cwd-label" style="font-family:var(--mono); font-size:13px;">/</span>
+        </div>
+        <div class="row">
+          <button class="btn-sm" onclick="newFilePrompt()">+ New File</button>
+          <button class="btn-sm" onclick="newFolderPrompt()">+ New Folder</button>
+          <label class="btn-sm" style="border:1px solid var(--border); background:var(--panel2); border-radius:6px; padding:5px 10px; cursor:pointer; font-weight:600;">
+            ⬆ Upload <input type="file" id="upload-input" multiple style="display:none;" onchange="uploadFiles(this.files)" />
+          </label>
+          <button class="btn-sm" onclick="loadFiles()">↻</button>
+        </div>
+      </div>
+
+      <div class="card" style="padding:0; overflow-x:auto;">
+        <table>
+          <thead><tr><th>Name</th><th>Size</th><th>Modified</th><th style="text-align:right;">Actions</th></tr></thead>
+          <tbody id="files-tbody"></tbody>
+        </table>
+      </div>
+
+      <div id="editor-card" class="card editor-wrap" style="display:none;">
+        <div class="row" style="justify-content:space-between;">
+          <strong id="editor-title" style="font-family:var(--mono);">file.js</strong>
+          <div class="row">
+            <button class="btn-green btn-sm" onclick="saveEditor()">Save (Ctrl+S)</button>
+            <button class="btn-sm" onclick="closeEditor()">Close</button>
+          </div>
+        </div>
+        <div class="editor-box">
+          <div id="line-nums" class="line-nums">1</div>
+          <textarea id="code-editor" spellcheck="false"></textarea>
+        </div>
+      </div>
+    </section>
+
+    <!-- PACKAGES -->
+    <section id="tab-packages" class="tab">
+      <div class="card row" style="justify-content:space-between;">
+        <div>
+          <strong>Termux Runtimes & Libraries</strong>
+          <div style="font-size:12px; color:var(--muted);">Cài trực tiếp Node.js, Python, Git, FFmpeg hoặc thư viện npm/pip ngay từ web. Output hiện ở Console.</div>
+        </div>
+        <button class="btn-sm" onclick="loadPackages()">↻ Refresh</button>
+      </div>
+
+      <div id="pkg-grid" class="pkg-grid"></div>
+
+      <div class="card">
+        <strong style="display:block; margin-bottom:10px;">Cài gói tuỳ chọn / Project Dependencies</strong>
+        <div class="row" style="margin-bottom:10px;" id="project-deps-row"></div>
+        <div class="row">
+          <select id="custom-pkg-mgr">
+            <option value="pkg">pkg install (Termux)</option>
+            <option value="npm">npm install</option>
+            <option value="pip">pip install</option>
+          </select>
+          <input id="custom-pkg-name" class="grow" style="font-family:var(--mono);" placeholder="vd: discord.js hoặc requests hoặc htop" />
+          <button class="btn-blue" onclick="installCustomPkg()">Install</button>
+        </div>
+      </div>
+
+      <div class="card">
+        <div class="row" style="justify-content:space-between; margin-bottom:8px;">
+          <strong style="font-size:12px; color:var(--muted);">INSTALLER LOG</strong>
+          <button class="btn-sm" onclick="switchTab('overview')">Mở full Console</button>
+        </div>
+        <div id="pkg-log" class="console-body" style="height:200px; border-radius:8px;"></div>
+      </div>
+    </section>
+
+    <!-- SETTINGS -->
+    <section id="tab-settings" class="tab">
+      <div class="card" style="display:flex; flex-direction:column; gap:12px; max-width:720px;">
+        <h3 style="margin:0;">Server Settings</h3>
+        <label>Server Name<br/><input id="set-name" style="width:100%; margin-top:4px;" /></label>
+        <label>Working Directory (mặc định ~/storage/downloads/Server)<br/><input id="set-root" style="width:100%; margin-top:4px; font-family:var(--mono);" /></label>
+        <label>Startup Command<br/><input id="set-cmd" style="width:100%; margin-top:4px; font-family:var(--mono);" placeholder="node index.js" /></label>
+        <label>Discord Webhook URL<br/><input id="set-webhook" style="width:100%; margin-top:4px; font-family:var(--mono);" placeholder="https://discord.com/api/webhooks/..." /></label>
+        <label>Panel Password (để trống = không khoá)<br/><input id="set-pass" type="password" style="width:100%; margin-top:4px;" placeholder="Để nguyên nếu không muốn đổi" /></label>
+        <div class="row">
+          <button class="btn-blue" onclick="saveSettings()">Save Settings</button>
+          <button onclick="testWebhook()">Test Discord Webhook</button>
+        </div>
+      </div>
+    </section>
+  </main>
+</div>
+
+<div id="toast" class="toast"></div>
+
+<script>
+let currentPath = '';
+let editingPath = '';
+let currentTunnel = '';
+let es = null;
+
+function toast(msg) {
+  const el = document.getElementById('toast');
+  el.textContent = msg;
+  el.classList.add('show');
+  setTimeout(() => el.classList.remove('show'), 2600);
+}
+
+async function api(url, opts = {}) {
+  const res = await fetch(url, opts);
+  if (res.status === 401) {
+    document.getElementById('auth-overlay').classList.add('show');
+    throw new Error('Unauthorized');
+  }
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok) throw new Error(data.error || ('HTTP ' + res.status));
+  return data;
+}
+
+async function doLogin() {
+  const password = document.getElementById('login-pass').value;
+  try {
+    await api('/api/auth/login', {
+      method: 'POST', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ password }),
+    });
+    document.getElementById('auth-overlay').classList.remove('show');
+    initApp();
+  } catch (e) {
+    document.getElementById('login-err').textContent = e.message;
+  }
+}
+
+function fmtBytes(b) {
+  if (b == null || isNaN(b)) return '--';
+  const u = ['B', 'KB', 'MB', 'GB', 'TB'];
+  let i = 0; let v = b;
+  while (v >= 1024 && i < u.length - 1) { v /= 1024; i++; }
+  return `${v.toFixed(i ? 1 : 0)} ${u[i]}`;
+}
+function fmtUptime(s) {
+  const d = Math.floor(s / 86400), h = Math.floor((s % 86400) / 3600), m = Math.floor((s % 3600) / 60);
+  return (d ? d + 'd ' : '') + h + 'h ' + m + 'm';
+}
+
+function switchTab(name) {
+  document.querySelectorAll('.tab').forEach(el => el.classList.toggle('active', el.id === 'tab-' + name));
+  document.querySelectorAll('.nav-btn').forEach(el => el.classList.toggle('active', el.dataset.tab === name));
+  if (name === 'files') loadFiles();
+  if (name === 'packages') loadPackages();
+  if (name === 'settings') loadSettings();
+}
+
+function updateStatusUI(status) {
+  const pill = document.getElementById('status-pill');
+  pill.className = 'status-pill ' + status;
+  document.getElementById('status-text').textContent = status.toUpperCase();
+  document.getElementById('btn-start').disabled = status === 'running';
+  document.getElementById('btn-stop').disabled = status === 'stopped';
+}
+
+function appendLog(entry) {
+  const box = document.getElementById('console-body');
+  const pkgBox = document.getElementById('pkg-log');
+  const div = document.createElement('div');
+  div.className = 'log-line ' + (entry.stream || '');
+  const t = new Date(entry.ts).toLocaleTimeString('en-GB', { hour12: false });
+  div.textContent = `[${t}] ${entry.text}`;
+  const atBottom = box.scrollTop + box.clientHeight >= box.scrollHeight - 40;
+  box.appendChild(div);
+  if (box.childElementCount > 600) box.firstChild.remove();
+  if (atBottom) box.scrollTop = box.scrollHeight;
+
+  if (entry.stream === 'shell' || entry.stream === 'stderr' || entry.stream === 'system') {
+    const c = div.cloneNode(true);
+    pkgBox.appendChild(c);
+    if (pkgBox.childElementCount > 200) pkgBox.firstChild.remove();
+    pkgBox.scrollTop = pkgBox.scrollHeight;
+  }
+}
+
+function connectSSE() {
+  if (es) es.close();
+  es = new EventSource('/api/console/stream');
+  es.addEventListener('init', (e) => {
+    const d = JSON.parse(e.data);
+    updateStatusUI(d.status);
+    document.getElementById('console-body').innerHTML = '';
+    document.getElementById('pkg-log').innerHTML = '';
+    d.logs.forEach(appendLog);
+  });
+  es.addEventListener('log', (e) => appendLog(JSON.parse(e.data)));
+  es.addEventListener('status', (e) => updateStatusUI(JSON.parse(e.data).status));
+  es.addEventListener('shell_state', (e) => {
+    const d = JSON.parse(e.data);
+    document.getElementById('btn-abort-shell').style.display = d.running ? 'inline-block' : 'none';
+  });
+}
+
+async function refreshStats() {
+  try {
+    const s = await api('/api/stats');
+    document.getElementById('hdr-name').textContent = s.serverName;
+    document.getElementById('hdr-root').textContent = s.rootDir;
+    updateStatusUI(s.status);
+    currentTunnel = s.tunnelUrl || '';
+    document.getElementById('tunnel-text').textContent = currentTunnel || 'local only';
+    document.getElementById('btn-abort-shell').style.display = s.shellRunning ? 'inline-block' : 'none';
+
+    const q = document.getElementById('quick-startup');
+    if (document.activeElement !== q && !q.dataset.dirty) q.value = s.startupCmd || '';
+
+    const ramPct = s.mem.total ? Math.round((s.mem.used / s.mem.total) * 100) : 0;
+    document.getElementById('stat-ram').textContent = `${fmtBytes(s.mem.used)} / ${fmtBytes(s.mem.total)}`;
+    document.getElementById('bar-ram').style.width = ramPct + '%';
+    document.getElementById('stat-ram-sub').textContent = `${ramPct}% used • Free ${fmtBytes(s.mem.free)}`;
+
+    document.getElementById('stat-cpu').textContent = `${s.cpuPercent}%`;
+    document.getElementById('bar-cpu').style.width = Math.min(100, s.cpuPercent) + '%';
+    document.getElementById('stat-cpu-sub').textContent = `${s.cpus} cores (${s.arch})`;
+
+    const dPct = s.disk.total ? Math.round((s.disk.used / s.disk.total) * 100) : 0;
+    document.getElementById('stat-disk').textContent = `${fmtBytes(s.disk.free)} free`;
+    document.getElementById('bar-disk').style.width = dPct + '%';
+    document.getElementById('stat-disk-sub').textContent = `${fmtBytes(s.disk.used)} / ${fmtBytes(s.disk.total)} (${dPct}%)`;
+
+    if (s.net.available) {
+      document.getElementById('stat-net').textContent = `↓ ${fmtBytes(s.net.rxBps)}/s  ↑ ${fmtBytes(s.net.txBps)}/s`;
+    } else {
+      document.getElementById('stat-net').textContent = fmtUptime(s.uptimeSec);
+    }
+    document.getElementById('stat-net-sub').textContent = `Host uptime: ${fmtUptime(s.uptimeSec)}`;
+  } catch {}
+}
+
+document.getElementById('quick-startup').addEventListener('input', (e) => { e.target.dataset.dirty = '1'; });
+document.getElementById('cmd-mode').addEventListener('change', (e) => {
+  document.getElementById('prompt-char').textContent = e.target.value === 'shell' ? '$' : '>';
+});
+
+async function saveQuickStartup() {
+  const q = document.getElementById('quick-startup');
+  await api('/api/settings', {
+    method: 'POST', headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ startupCmd: q.value }),
+  });
+  delete q.dataset.dirty;
+  toast('Đã lưu Startup Command');
+}
+
+async function appAction(action) {
+  try {
+    const r = await api('/api/app/action', {
+      method: 'POST', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ action }),
+    });
+    if (!r.ok && r.error) toast(r.error);
+  } catch (e) { toast(e.message); }
+}
+
+async function sendConsoleCmd(ev) {
+  ev.preventDefault();
+  const inp = document.getElementById('console-input');
+  const val = inp.value.trim();
+  if (!val) return;
+  inp.value = '';
+  const mode = document.getElementById('cmd-mode').value;
+  try {
+    if (mode === 'stdin') {
+      await api('/api/app/stdin', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ input: val }) });
+    } else {
+      await api('/api/shell/run', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ command: val }) });
+    }
+  } catch (e) { toast(e.message); }
+}
+
+async function abortShell() {
+  await api('/api/shell/kill', { method: 'POST' });
+}
+
+function clearConsole() { document.getElementById('console-body').innerHTML = ''; }
+function copyConsole() {
+  navigator.clipboard.writeText(document.getElementById('console-body').innerText);
+  toast('Đã copy log');
+}
+function copyTunnel() {
+  if (!currentTunnel) return toast('Chưa có link tunnel');
+  navigator.clipboard.writeText(currentTunnel);
+  toast('Đã copy: ' + currentTunnel);
+}
+
+// --- Files ---
+async function loadFiles() {
+  const data = await api('/api/files/list?path=' + encodeURIComponent(currentPath));
+  document.getElementById('cwd-label').textContent = data.rootDir + (data.path ? '/' + data.path : '');
+  const tbody = document.getElementById('files-tbody');
+  tbody.innerHTML = '';
+  if (!data.entries.length) {
+    tbody.innerHTML = '<tr><td colspan="4" style="color:var(--muted); text-align:center; padding:24px;">Thư mục trống</td></tr>';
+    return;
+  }
+  for (const f of data.entries) {
+    const rel = currentPath ? currentPath + '/' + f.name : f.name;
+    const tr = document.createElement('tr');
+    const tdName = document.createElement('td');
+    const span = document.createElement('span');
+    span.className = 'fname';
+    span.textContent = (f.isDir ? '📁 ' : '📄 ') + f.name;
+    span.onclick = () => f.isDir ? (currentPath = rel, loadFiles()) : openEditor(rel);
+    tdName.appendChild(span);
+
+    const tdSize = document.createElement('td');
+    tdSize.textContent = f.isDir ? '--' : fmtBytes(f.size);
+    const tdTime = document.createElement('td');
+    tdTime.textContent = f.mtimeMs ? new Date(f.mtimeMs).toLocaleString('vi-VN') : '--';
+    const tdAct = document.createElement('td');
+    tdAct.style.textAlign = 'right';
+    tdAct.innerHTML = `<div class="row" style="justify-content:flex-end;">
+      ${f.isDir ? '' : `<button class="btn-sm" onclick="downloadFile('${rel.replace(/'/g, "\\'")}')">⬇</button>`}
+      <button class="btn-sm" onclick="renamePrompt('${rel.replace(/'/g, "\\'")}')">Rename</button>
+      <button class="btn-red btn-sm" onclick="deleteEntry('${rel.replace(/'/g, "\\'")}')">Del</button>
+    </div>`;
+    tr.append(tdName, tdSize, tdTime, tdAct);
+    tbody.appendChild(tr);
+  }
+}
+
+function goParentDir() {
+  if (!currentPath) return;
+  const parts = currentPath.split('/');
+  parts.pop();
+  currentPath = parts.join('/');
+  loadFiles();
+}
+
+async function openEditor(rel) {
+  try {
+    const data = await api('/api/files/read?path=' + encodeURIComponent(rel));
+    editingPath = data.path;
+    document.getElementById('editor-title').textContent = editingPath;
+    const ed = document.getElementById('code-editor');
+    ed.value = data.content;
+    updateLineNums();
+    document.getElementById('editor-card').style.display = 'flex';
+    ed.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+  } catch (e) { toast(e.message); }
+}
+
+function updateLineNums() {
+  const ed = document.getElementById('code-editor');
+  const lines = ed.value.split('\n').length;
+  let s = '';
+  for (let i = 1; i <= lines; i++) s += i + '\n';
+  document.getElementById('line-nums').textContent = s;
+}
+document.getElementById('code-editor').addEventListener('input', updateLineNums);
+document.getElementById('code-editor').addEventListener('scroll', (e) => {
+  document.getElementById('line-nums').scrollTop = e.target.scrollTop;
+});
+document.getElementById('code-editor').addEventListener('keydown', (e) => {
+  if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 's') { e.preventDefault(); saveEditor(); }
+  if (e.key === 'Tab') {
+    e.preventDefault();
+    const el = e.target, start = el.selectionStart, end = el.selectionEnd;
+    el.value = el.value.substring(0, start) + '  ' + el.value.substring(end);
+    el.selectionStart = el.selectionEnd = start + 2;
+    updateLineNums();
+  }
+});
+
+async function saveEditor() {
+  if (!editingPath) return;
+  await api('/api/files/write', {
+    method: 'POST', headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ path: editingPath, content: document.getElementById('code-editor').value }),
+  });
+  toast('Đã lưu ' + editingPath);
+  loadFiles();
+}
+function closeEditor() { document.getElementById('editor-card').style.display = 'none'; editingPath = ''; }
+
+async function newFilePrompt() {
+  const name = prompt('Tên file mới:');
+  if (!name) return;
+  const rel = currentPath ? currentPath + '/' + name : name;
+  await api('/api/files/write', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ path: rel, content: '' }) });
+  loadFiles();
+  openEditor(rel);
+}
+async function newFolderPrompt() {
+  const name = prompt('Tên thư mục mới:');
+  if (!name) return;
+  const rel = currentPath ? currentPath + '/' + name : name;
+  await api('/api/files/mkdir', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ path: rel }) });
+  loadFiles();
+}
+async function renamePrompt(oldPath) {
+  const base = oldPath.split('/').pop();
+  const next = prompt('Tên mới:', base);
+  if (!next || next === base) return;
+  const parts = oldPath.split('/'); parts[parts.length - 1] = next;
+  await api('/api/files/rename', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ oldPath, newPath: parts.join('/') }) });
+  loadFiles();
+}
+async function deleteEntry(rel) {
+  if (!confirm('Xóa ' + rel + '?')) return;
+  await api('/api/files/delete', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ path: rel }) });
+  if (editingPath === rel) closeEditor();
+  loadFiles();
+}
+function downloadFile(rel) { window.location.href = '/api/files/download?path=' + encodeURIComponent(rel); }
+async function uploadFiles(fileList) {
+  for (const file of fileList) {
+    await fetch(`/api/files/upload?path=${encodeURIComponent(currentPath)}&name=${encodeURIComponent(file.name)}`, {
+      method: 'POST', body: file,
+    });
+  }
+  toast('Upload xong ' + fileList.length + ' file');
+  document.getElementById('upload-input').value = '';
+  loadFiles();
+}
+
+// --- Packages ---
+async function loadPackages() {
+  const d = await api('/api/packages/status');
+  const defs = [
+    { key: 'node', label: 'Node.js', install: 'node' },
+    { key: 'python', label: 'Python', install: 'python' },
+    { key: 'git', label: 'Git', install: 'git' },
+    { key: 'ffmpeg', label: 'FFmpeg', install: 'ffmpeg' },
+    { key: 'cloudflared', label: 'Cloudflared', install: null },
+  ];
+  const grid = document.getElementById('pkg-grid');
+  grid.innerHTML = '';
+  for (const item of defs) {
+    const info = d.tools[item.key] || { installed: false };
+    const card = document.createElement('div');
+    card.className = 'card pkg-card';
+    card.innerHTML = `<div>
+      <strong>${item.label}</strong>
+      <div class="${info.installed ? 'badge-ok' : 'badge-no'}">${info.installed ? info.version : 'Chưa cài'}</div>
+    </div>
+    ${item.install ? `<button class="btn-sm ${info.installed ? '' : 'btn-blue'}" onclick="installPreset('${item.install}')">${info.installed ? 'Reinstall' : 'Install'}</button>` : ''}`;
+    grid.appendChild(card);
+  }
+  const depRow = document.getElementById('project-deps-row');
+  depRow.innerHTML = '';
+  if (d.hasPackageJson) {
+    depRow.innerHTML += `<button class="btn-green btn-sm" onclick="installPreset('npm-install')">Run npm install${d.onSdcard ? ' (--no-bin-links)' : ''}</button>`;
+  }
+  if (d.hasRequirements) {
+    depRow.innerHTML += `<button class="btn-green btn-sm" onclick="installPreset('pip-install')">Run pip install -r requirements.txt</button>`;
+  }
+}
+
+async function installPreset(kind) {
+  try {
+    await api('/api/packages/install', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ kind }) });
+    toast('Đang chạy cài đặt...');
+  } catch (e) { toast(e.message); }
+}
+
+async function installCustomPkg() {
+  const kind = document.getElementById('custom-pkg-mgr').value;
+  const pkgName = document.getElementById('custom-pkg-name').value.trim();
+  if (!pkgName) return;
+  try {
+    await api('/api/packages/install', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ kind, pkgName }) });
+    toast('Đang cài ' + pkgName);
+  } catch (e) { toast(e.message); }
+}
+
+// --- Settings ---
+async function loadSettings() {
+  const s = await api('/api/settings');
+  document.getElementById('set-name').value = s.serverName || '';
+  document.getElementById('set-root').value = s.rootDir || '';
+  document.getElementById('set-cmd').value = s.startupCmd || '';
+  document.getElementById('set-webhook').value = s.webhookUrl || '';
+  document.getElementById('set-pass').value = '';
+}
+async function saveSettings() {
+  const body = {
+    serverName: document.getElementById('set-name').value,
+    rootDir: document.getElementById('set-root').value,
+    startupCmd: document.getElementById('set-cmd').value,
+    webhookUrl: document.getElementById('set-webhook').value,
+  };
+  const pass = document.getElementById('set-pass').value;
+  if (pass !== '') body.password = pass;
+  await api('/api/settings', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
+  toast('Đã lưu cài đặt');
+  refreshStats();
+}
+async function testWebhook() {
+  try {
+    await api('/api/webhook/test', { method: 'POST' });
+    toast('Đã gửi test webhook thành công!');
+  } catch (e) { toast(e.message); }
+}
+
+async function initApp() {
+  const auth = await api('/api/auth/state');
+  if (auth.required && !auth.authed) {
+    document.getElementById('auth-overlay').classList.add('show');
+    return;
+  }
+  connectSSE();
+  refreshStats();
+  setInterval(refreshStats, 2500);
+}
+initApp();
+</script>
+</body>
+</html>

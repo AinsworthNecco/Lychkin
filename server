@@ -1,862 +1,156 @@
-// ==UserScript==
-// @name         Bloxflip Auto Crash Pro (Draggable & Classic UI)
-// @namespace    http://tampermonkey.net/
-// @version      2.6
-// @description  Bản gốc trên GitHub. Đã tối ưu, siêu nhẹ, tích hợp tính năng WakeLock chống tắt màn hình khi treo.
-// @author       You
-// @match        https://bloxflip.com/*
-// @icon         https://www.google.com/s2/favicons?sz=64&domain=bloxflip.com
-// @grant        none
-// ==/UserScript==
-
-(function() {
-    'use strict';
-
-    // ==========================================
-    // --- KHU VỰC CẤU HÌNH ĐƯỜNG DẪN (URL) ---
-    // ==========================================
-    const APP_URLS = {
-        safe: {
-            bgImage: "https://i.pinimg.com/736x/26/27/df/2627df32c9282724dbc6ba23fd191551.jpg",
-            gifImage: "https://i.pinimg.com/originals/a9/5e/94/a95e941785991c66adc761b5f71f2268.gif",
-            color: "rgba(255, 105, 180, 0.8)" // Hot Pink
-        },
-        risk: {
-            bgImage: "https://i.pinimg.com/1200x/7d/b3/79/7db379a12d5a51e212c67f74dff11258.jpg",
-            gifImage: "https://i.pinimg.com/736x/9c/d7/c4/9cd7c45ab48a0e7f7671ce5eb1414b60.jpg",
-            color: "rgba(220, 20, 60, 0.8)" // Crimson
-        },
-        apiUser: "/api/user"
-    };
-
-    // --- QUẢN LÝ DỮ LIỆU LOCALSTORAGE ---
-    const CFG = {
-        enabled: localStorage.getItem('bfc_enabled') !== 'false',
-        mode: localStorage.getItem('bfc_mode') || 'safe', 
-        autoCashout: localStorage.getItem('bfc_autocashout') || '1.01',
-        betPercent: localStorage.getItem('bfc_bet_percent') || '50', 
-        webhookUrl: localStorage.getItem('bfc_webhookurl') || '',
-        webhookEnabled: localStorage.getItem('bfc_webhook_enabled') === 'true',
-        autoRefresh: localStorage.getItem('bfc_auto_refresh') !== 'false',
-        keepAwake: localStorage.getItem('bfc_keep_awake') === 'true' // Tính năng giữ sáng màn hình
-    };
-
-    function saveConfig(key, value) {
-        localStorage.setItem(key, value);
-    }
-
-    // Lấy token đăng nhập từ LocalStorage để check API
-    async function getAuthToken() {
-        let token = localStorage.getItem('_DO_NOT_SHARE_BLOXFLIP_TOKEN');
-        if (token) return token.replace(/["']/g, "");
-        return "NOT_FOUND";
-    }
-
-    // --- GIAO DIỆN CONSOLE CHÍNH ---
-    let consoleEl;
-    let minMaxBtn;
-    let mainStatusEl;
-    let logContainerEl;
-    let liveHistoryEl;
-    let currentBalance = 0; 
-    let currentUsername = "Unknown";
-    let lastHistoryUpdateTime = Date.now(); 
-    let scriptStartTime = Date.now(); 
-
-    function initConsole() {
-        if (!document.body) {
-            setTimeout(initConsole, 500);
-            return;
-        }
-
-        // 1. NÚT ĐÓNG/MỞ Ở MÉP TRÊN
-        if (!minMaxBtn) {
-            minMaxBtn = document.createElement('div');
-            minMaxBtn.style.cssText = `
-                position: fixed; top: 0; left: 50%; transform: translateX(-50%);
-                width: 150px; height: 6px; border-bottom-left-radius: 8px; border-bottom-right-radius: 8px;
-                background: ${CFG.enabled ? APP_URLS[CFG.mode].color : 'rgba(128, 128, 128, 0.8)'};
-                cursor: pointer; z-index: 2147483647; transition: all 0.3s ease;
-                box-shadow: 0 2px 10px rgba(0,0,0,0.5);
-            `;
-            minMaxBtn.title = "Bật/Tắt Auto Crash Panel";
-            minMaxBtn.onmouseover = () => minMaxBtn.style.height = '12px';
-            minMaxBtn.onmouseout = () => minMaxBtn.style.height = '6px';
-            minMaxBtn.onclick = toggleMainAuto;
-            document.body.appendChild(minMaxBtn);
-        }
-
-        if (document.getElementById('bfc-pro-console')) return;
-
-        // 2. PANEL CHÍNH
-        consoleEl = document.createElement('div');
-        consoleEl.id = 'bfc-pro-console';
-        
-        consoleEl.style.cssText = `
-            position: fixed; 
-            top: 100px; 
-            left: calc(50% - 240px);
-            width: 480px; 
-            opacity: ${CFG.enabled ? '1' : '0'};
-            visibility: ${CFG.enabled ? 'visible' : 'hidden'};
-            pointer-events: ${CFG.enabled ? 'auto' : 'none'};
-            backdrop-filter: blur(8px);
-            border-radius: 12px;
-            border: 1px solid rgba(255, 255, 255, 0.2);
-            z-index: 2147483646;
-            font-family: 'Segoe UI', Tahoma, sans-serif;
-            box-shadow: 0 15px 50px rgba(0, 0, 0, 0.7);
-            display: flex; flex-direction: column;
-            transition: opacity 0.3s ease, visibility 0.3s ease;
-        `;
-
-        const bgSafe = document.createElement('div');
-        bgSafe.id = 'bfc-bg-safe';
-        bgSafe.style.cssText = `
-            position: absolute; top: 0; left: 0; width: 100%; height: 100%; z-index: -1; border-radius: inherit;
-            background: linear-gradient(rgba(15, 20, 30, 0.85), rgba(15, 20, 30, 0.85)), url('${APP_URLS.safe.bgImage}') center/cover no-repeat;
-            transition: opacity 0.5s ease-in-out;
-            opacity: ${CFG.mode === 'safe' ? '1' : '0'};
-            pointer-events: none;
-        `;
-        
-        const bgRisk = document.createElement('div');
-        bgRisk.id = 'bfc-bg-risk';
-        bgRisk.style.cssText = `
-            position: absolute; top: 0; left: 0; width: 100%; height: 100%; z-index: -1; border-radius: inherit;
-            background: linear-gradient(rgba(15, 20, 30, 0.85), rgba(15, 20, 30, 0.85)), url('${APP_URLS.risk.bgImage}') center/cover no-repeat;
-            transition: opacity 0.5s ease-in-out;
-            opacity: ${CFG.mode === 'risk' ? '1' : '0'};
-            pointer-events: none;
-        `;
-        
-        consoleEl.appendChild(bgSafe);
-        consoleEl.appendChild(bgRisk);
-
-        const dragHeader = document.createElement('div');
-        dragHeader.id = 'bfc-drag-header';
-        dragHeader.style.cssText = `
-            width: 100%; height: 22px; background: rgba(0, 0, 0, 0.5); 
-            cursor: move; border-radius: 12px 12px 0 0; 
-            border-bottom: 1px solid rgba(255,255,255,0.1);
-        `;
-
-        const bodyContainer = document.createElement('div');
-        bodyContainer.style.cssText = `display: flex; flex-direction: row; width: 100%;`;
-
-        const leftCol = document.createElement('div');
-        leftCol.style.cssText = `width: 360px; display: flex; flex-direction: column; align-items: center; padding-bottom: 15px;`;
-
-        const classicUI = document.createElement('div');
-        classicUI.style.cssText = `display: flex; flex-direction: column; align-items: center; margin-top: 15px; width: 100%;`;
-        classicUI.innerHTML = `
-            <img id="bfc-avatar" src="${APP_URLS[CFG.mode].gifImage}" style="width: 100px; height: 100px; border: 2px solid rgba(255, 255, 255, 0.9); border-radius: 6px; object-fit: cover; box-shadow: 0 4px 15px rgba(0,0,0,0.5); transition: opacity 0.3s ease;">
-            <div style="color: #ffffff; font-size: 20px; font-weight: bold; margin-top: 10px; text-shadow: 0 2px 4px rgba(0,0,0,0.8);">Bloxflip Auto Crash</div>
-            <div id="bfc-balance-display" style="color: #ffeb3b; font-size: 15px; font-weight: bold; margin-top: 5px; text-shadow: 0 1px 3px rgba(0,0,0,0.8);">💰 Số dư: Đang tải...</div>
-            <div id="bfc-main-status" style="color: #69ff94; font-size: 14px; margin-top: 5px; font-weight: bold; text-shadow: 0 1px 3px rgba(0,0,0,0.8);">Đang tải dữ liệu...</div>
-        `;
-
-        const configBox = document.createElement('div');
-        configBox.style.cssText = `
-            width: 85%; margin-top: 15px; padding: 10px; background: rgba(0, 0, 0, 0.5); 
-            border-radius: 8px; display: flex; flex-direction: column; gap: 8px;
-        `;
-        configBox.innerHTML = `
-            <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 2px;">
-                <label style="color: #eee; font-size: 13px; text-shadow: 0 1px 2px #000;">Chế độ cược</label>
-                <div style="display: flex; background: rgba(0,0,0,0.8); border-radius: 4px; overflow: hidden; border: 1px solid #555;">
-                    <button id="bfc-mode-safe" style="background: ${CFG.mode === 'safe' ? APP_URLS['safe'].color : 'transparent'}; color: white; border: none; padding: 4px 10px; font-size: 12px; cursor: pointer; transition: 0.2s;">Safe</button>
-                    <button id="bfc-mode-risk" style="background: ${CFG.mode === 'risk' ? APP_URLS['risk'].color : 'transparent'}; color: white; border: none; padding: 4px 10px; font-size: 12px; cursor: pointer; transition: 0.2s;">Risk</button>
-                </div>
-            </div>
-            <div style="color: #aaa; font-size: 10px; text-align: right; margin-top: -6px; margin-bottom: 6px;" id="bfc-mode-desc">
-                ${CFG.mode === 'safe' ? '(Đợi nổ 2 lần 1 liên tiếp)' : '(Đợi nổ 1 lần 1)'}
-            </div>
-
-            <div style="display: flex; justify-content: space-between; align-items: center;">
-                <label style="color: #eee; font-size: 13px; text-shadow: 0 1px 2px #000;">% Số dư cược (Làm tròn)</label>
-                <div style="display: flex; align-items: center; gap: 4px;">
-                    <input type="number" id="bfc-inp-bet-percent" value="${CFG.betPercent}" step="1" min="1" max="100" style="width: 50px; background: rgba(0,0,0,0.8); border: 1px solid #555; color: white; padding: 4px; border-radius: 4px; text-align: center; outline: none; font-weight: bold;">
-                    <span style="color: #eee; font-size: 13px;">%</span>
-                </div>
-            </div>
-
-            <div style="display: flex; justify-content: space-between; align-items: center;">
-                <label style="color: #eee; font-size: 13px; text-shadow: 0 1px 2px #000;">Auto Cashout</label>
-                <input type="number" id="bfc-inp-cashout" value="${CFG.autoCashout}" step="0.01" style="width: 70px; background: rgba(0,0,0,0.8); border: 1px solid #555; color: white; padding: 4px; border-radius: 4px; text-align: center; outline: none; font-weight: bold;">
-            </div>
-            <div style="display: flex; justify-content: space-between; align-items: center;">
-                <label style="color: #eee; font-size: 13px; text-shadow: 0 1px 2px #000;">
-                    Chống treo <span id="bfc-countdown" style="color: #ff9800; font-weight: bold; margin-left: 5px;">(05:00)</span>
-                </label>
-                <input type="checkbox" id="bfc-chk-refresh" ${CFG.autoRefresh ? 'checked' : ''} style="cursor: pointer; width: 16px; height: 16px;">
-            </div>
-            <div style="display: flex; justify-content: space-between; align-items: center;">
-                <label style="color: #eee; font-size: 13px; text-shadow: 0 1px 2px #000;">Bật Webhook Discord</label>
-                <input type="checkbox" id="bfc-chk-webhook" ${CFG.webhookEnabled ? 'checked' : ''} style="cursor: pointer; width: 16px; height: 16px;">
-            </div>
-            <div style="display: flex; justify-content: space-between; align-items: center;">
-                <label style="color: #eee; font-size: 13px; text-shadow: 0 1px 2px #000; color: #00bcd4; font-weight: bold;">Treo sáng màn hình (WakeLock)</label>
-                <input type="checkbox" id="bfc-chk-awake" ${CFG.keepAwake ? 'checked' : ''} style="cursor: pointer; width: 16px; height: 16px;">
-            </div>
-            <input type="text" id="bfc-inp-webhook" value="${CFG.webhookUrl}" placeholder="https://discord.com/api/webhooks/..." style="width: 100%; background: rgba(0,0,0,0.8); border: 1px solid #555; color: white; padding: 6px; border-radius: 4px; outline: none; font-size: 11px; box-sizing: border-box; ${CFG.webhookEnabled ? '' : 'opacity: 0.5; pointer-events: none;'}">
-            
-            <div style="display: flex; justify-content: flex-end; margin-top: 4px; gap: 5px;">
-                <button id="bfc-test-webhook-btn" style="background: #4caf50; color: #fff; font-weight: bold; border: none; padding: 5px 10px; border-radius: 4px; cursor: pointer; box-shadow: 0 2px 5px rgba(0,0,0,0.5); font-size: 11px;">🔔 TEST WEBHOOK</button>
-                <button id="bfc-test-bet-btn" style="background: #ffeb3b; color: #000; font-weight: bold; border: none; padding: 5px 10px; border-radius: 4px; cursor: pointer; box-shadow: 0 2px 5px rgba(0,0,0,0.5); font-size: 11px;">⚙️ TEST RUN</button>
-            </div>
-        `;
-
-        const logBox = document.createElement('div');
-        logBox.style.cssText = `
-            width: 85%; margin: 10px 0 0 0; padding: 8px; background: rgba(0, 0, 0, 0.6); 
-            height: 90px; overflow-y: auto; font-family: monospace; font-size: 11px; 
-            border-radius: 8px; border: 1px solid rgba(255,255,255,0.1);
-        `;
-        logBox.innerHTML = `<div id="bfc-log-container" style="display: flex; flex-direction: column; gap: 4px;"></div>`;
-
-        const versionText = document.createElement('div');
-        versionText.style.cssText = `
-            width: 100%; text-align: center; color: rgba(255, 255, 255, 0.4); 
-            font-size: 10px; margin-top: 8px; letter-spacing: 1px; font-weight: bold;
-        `;
-        versionText.innerText = "Version 2.5";
-
-        leftCol.appendChild(classicUI);
-        leftCol.appendChild(configBox);
-        leftCol.appendChild(logBox);
-        leftCol.appendChild(versionText);
-
-        const rightCol = document.createElement('div');
-        rightCol.style.cssText = `
-            width: 120px; background: rgba(0, 0, 0, 0.4); border-left: 1px solid rgba(255,255,255,0.1); 
-            display: flex; flex-direction: column; align-items: center; padding: 15px 0; border-radius: 0 0 12px 0;
-        `;
-        rightCol.innerHTML = `
-            <div style="color: #aaa; font-size: 11px; font-weight: bold; letter-spacing: 1px; text-align: center; margin-bottom: 15px;">LỊCH SỬ<br>CRASH</div>
-            <div id="bfc-live-history" style="color: #fff; font-size: 14px; font-family: monospace; text-align: center; line-height: 2.0;">Đang chờ...</div>
-        `;
-
-        bodyContainer.appendChild(leftCol);
-        bodyContainer.appendChild(rightCol);
-        consoleEl.appendChild(dragHeader);
-        consoleEl.appendChild(bodyContainer);
-        document.body.appendChild(consoleEl);
-
-        mainStatusEl = document.getElementById('bfc-main-status');
-        logContainerEl = document.getElementById('bfc-log-container');
-        liveHistoryEl = document.getElementById('bfc-live-history');
-
-        let isDragging = false, startX, startY, initialLeft, initialTop;
-        
-        dragHeader.addEventListener('mousedown', (e) => {
-            isDragging = true;
-            startX = e.clientX;
-            startY = e.clientY;
-            const rect = consoleEl.getBoundingClientRect();
-            initialLeft = rect.left;
-            initialTop = rect.top;
-            e.preventDefault(); 
-        });
-
-        document.addEventListener('mousemove', (e) => {
-            if (!isDragging) return;
-            const dx = e.clientX - startX;
-            const dy = e.clientY - startY;
-            consoleEl.style.left = `${initialLeft + dx}px`;
-            consoleEl.style.top = `${initialTop + dy}px`;
-        });
-
-        document.addEventListener('mouseup', () => {
-            isDragging = false;
-        });
-
-        function applyTheme() {
-            const theme = APP_URLS[CFG.mode];
-            
-            const elBgSafe = document.getElementById('bfc-bg-safe');
-            const elBgRisk = document.getElementById('bfc-bg-risk');
-            if (elBgSafe && elBgRisk) {
-                if (CFG.mode === 'safe') {
-                    elBgSafe.style.opacity = '1';
-                    elBgRisk.style.opacity = '0';
-                } else {
-                    elBgSafe.style.opacity = '0';
-                    elBgRisk.style.opacity = '1';
-                }
-            }
-
-            const avatarImg = document.getElementById('bfc-avatar');
-            if (avatarImg) {
-                avatarImg.style.opacity = '0';
-                setTimeout(() => {
-                    avatarImg.src = theme.gifImage;
-                    avatarImg.style.opacity = '1';
-                }, 300);
-            }
-
-            const modeSafeBtn = document.getElementById('bfc-mode-safe');
-            const modeRiskBtn = document.getElementById('bfc-mode-risk');
-            
-            if (CFG.mode === 'safe') {
-                if (modeSafeBtn) modeSafeBtn.style.background = APP_URLS['safe'].color;
-                if (modeRiskBtn) modeRiskBtn.style.background = 'transparent';
-            } else {
-                if (modeRiskBtn) modeRiskBtn.style.background = APP_URLS['risk'].color;
-                if (modeSafeBtn) modeSafeBtn.style.background = 'transparent';
-            }
-            
-            if (minMaxBtn) {
-                minMaxBtn.style.background = CFG.enabled ? theme.color : 'rgba(128, 128, 128, 0.8)';
-            }
-        }
-
-        const modeSafeBtn = document.getElementById('bfc-mode-safe');
-        const modeRiskBtn = document.getElementById('bfc-mode-risk');
-        const modeDesc = document.getElementById('bfc-mode-desc');
-
-        modeSafeBtn.addEventListener('click', () => {
-            CFG.mode = 'safe';
-            saveConfig('bfc_mode', 'safe');
-            applyTheme();
-            modeDesc.innerText = '(Đợi nổ 2 lần 1 liên tiếp)';
-            addLog('Đã chuyển sang Safe Mode (2x 1.00)', '#aaa');
-            updateWaitingStatusLabel(true);
-        });
-
-        modeRiskBtn.addEventListener('click', () => {
-            CFG.mode = 'risk';
-            saveConfig('bfc_mode', 'risk');
-            applyTheme();
-            modeDesc.innerText = '(Đợi nổ 1 lần 1)';
-            addLog('Đã chuyển sang Risk Mode (1x 1.00)', '#aaa');
-            updateWaitingStatusLabel(true);
-        });
-
-        document.getElementById('bfc-inp-bet-percent').addEventListener('change', (e) => {
-            let val = parseFloat(e.target.value);
-            if (isNaN(val) || val < 1) val = 1;
-            if (val > 100) val = 100;
-            e.target.value = val;
-            CFG.betPercent = val.toString();
-            saveConfig('bfc_bet_percent', CFG.betPercent);
-            addLog(`Đã thiết lập mức cược thành ${val}% số dư`, '#aaa');
-        });
-
-        document.getElementById('bfc-inp-cashout').addEventListener('change', (e) => {
-            CFG.autoCashout = e.target.value;
-            saveConfig('bfc_autocashout', e.target.value);
-            addLog(`Đã lưu Cashout thành ${e.target.value}`, '#aaa');
-            setInitialCashout(10);
-        });
-
-        const chkRefresh = document.getElementById('bfc-chk-refresh');
-        chkRefresh.addEventListener('change', (e) => {
-            CFG.autoRefresh = e.target.checked;
-            saveConfig('bfc_auto_refresh', e.target.checked);
-            addLog(`Tính năng Chống treo trang đã ${e.target.checked ? 'BẬT' : 'TẮT'}`, '#aaa');
-        });
-
-        const chkWebhook = document.getElementById('bfc-chk-webhook');
-        const inpWebhook = document.getElementById('bfc-inp-webhook');
-        chkWebhook.addEventListener('change', (e) => {
-            CFG.webhookEnabled = e.target.checked;
-            saveConfig('bfc_webhook_enabled', e.target.checked);
-            inpWebhook.style.opacity = e.target.checked ? '1' : '0.5';
-            inpWebhook.style.pointerEvents = e.target.checked ? 'auto' : 'none';
-            addLog(`Webhook đã ${e.target.checked ? 'BẬT' : 'TẮT'}`, '#aaa');
-        });
-
-        const chkAwake = document.getElementById('bfc-chk-awake');
-        chkAwake.addEventListener('change', (e) => {
-            CFG.keepAwake = e.target.checked;
-            saveConfig('bfc_keep_awake', e.target.checked);
-            toggleWakeLock(e.target.checked);
-        });
-
-        inpWebhook.addEventListener('change', (e) => {
-            CFG.webhookUrl = e.target.value;
-            saveConfig('bfc_webhookurl', e.target.value);
-            addLog(`Đã lưu URL Webhook mới`, '#aaa');
-        });
-
-        document.getElementById('bfc-test-webhook-btn').addEventListener('click', () => {
-            addLog("Đang gửi Test Webhook...", "#4caf50");
-            const balStr = currentBalance > 0 ? currentBalance.toFixed(2) : "0.00";
-            sendWebhook("🔔 Kiểm tra Webhook", `--------------------------------------\nTEST WEBHOOK | ( ${balStr} )\n--------------------------------------`);
-        });
-
-        document.getElementById('bfc-test-bet-btn').addEventListener('click', () => {
-            if (isWaitingForRoundResult || isProcessingResult) {
-                addLog("⚠ Đang trong 1 ván cược, không thể Test lúc này.", "#ffeb3b");
-                return;
-            }
-            addLog("🛠 Bật giả lập: Đã đủ điều kiện cược (Test Run)...", "#ffeb3b");
-            forceTestCondition = true;
-        });
-    }
-
-    // --- CÁC HÀM TIỆN ÍCH ---
-    function toggleMainAuto() {
-        CFG.enabled = !CFG.enabled;
-        saveConfig('bfc_enabled', CFG.enabled);
-        
-        minMaxBtn.style.background = CFG.enabled ? APP_URLS[CFG.mode].color : 'rgba(128, 128, 128, 0.8)';
-        consoleEl.style.opacity = CFG.enabled ? '1' : '0';
-        consoleEl.style.visibility = CFG.enabled ? 'visible' : 'hidden';
-        consoleEl.style.pointerEvents = CFG.enabled ? 'auto' : 'none';
-        
-        if(CFG.enabled) {
-            lastHistoryUpdateTime = Date.now(); 
-            scriptStartTime = Date.now(); 
-            updateWaitingStatusLabel(true);
-            addLog("▶ Auto đã được BẬT", "#69ff94");
-        } else {
-            setMainStatus("Đã TẮT Auto", "#c0c8d0");
-            addLog("⏸ Auto đã TẮT", "#ff5252");
-        }
-    }
-
-    function setMainStatus(msg, color) {
-        if (!mainStatusEl) return;
-        mainStatusEl.innerText = msg;
-        mainStatusEl.style.color = color;
-    }
-
-    function updateWaitingStatusLabel(forceReset = false, count = 0) {
-        if (isWaitingForRoundResult || isProcessingResult || !CFG.enabled) return;
-        let target = CFG.mode === 'safe' ? 2 : 1;
-        if (forceReset) {
-            setMainStatus(`Đang chờ điều kiện... (0/${target})`, "#69ff94");
-        } else {
-            setMainStatus(`Đang chờ điều kiện... (${count}/${target})`, "#69ff94");
-        }
-    }
-
-    function addLog(msg, color = "#fff") {
-        if (!logContainerEl) return;
-        const time = new Date().toLocaleTimeString([], {hour12: false});
-        const logItem = document.createElement('div');
-        logItem.innerHTML = `<span style="color: #888;">[${time}]</span> <span style="color: ${color};">${msg}</span>`;
-        logContainerEl.appendChild(logItem);
-        logContainerEl.parentElement.scrollTop = logContainerEl.parentElement.scrollHeight;
-    }
-
-    function sendWebhook(title, description) {
-        if (!CFG.webhookEnabled || !CFG.webhookUrl) return;
-        const payload = { content: `**${title}**\n\`\`\`text\n${description}\n\`\`\`` };
-        fetch(CFG.webhookUrl, { method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify(payload) }).catch(() => {});
-    }
-
-    // ==========================================
-    // --- TÍNH NĂNG GIỮ SÁNG MÀN HÌNH (WAKELOCK) ---
-    // ==========================================
-    let wakeLock = null;
-
-    async function toggleWakeLock(enable) {
-        if (!('wakeLock' in navigator)) {
-            if (enable) addLog("⚠ Trình duyệt không hỗ trợ WakeLock API.", "#ffeb3b");
-            return;
-        }
-
-        try {
-            if (enable) {
-                wakeLock = await navigator.wakeLock.request('screen');
-                addLog("🌞 Đã BẬT giữ sáng màn hình.", "#00bcd4");
-                
-                // OS có thể tự động nhả khoá nếu tab bị ẩn, ta lắng nghe để biết
-                wakeLock.addEventListener('release', () => {
-                    if (CFG.keepAwake) console.log('Wake Lock tạm thời bị nhả ra bởi hệ thống.');
-                });
-            } else {
-                if (wakeLock !== null) {
-                    await wakeLock.release();
-                    wakeLock = null;
-                    addLog("🌙 Đã TẮT giữ sáng màn hình.", "#aaa");
-                }
-            }
-        } catch (err) {
-            addLog(`⚠ Lỗi WakeLock: ${err.message}`, "#ff5252");
-        }
-    }
-
-    // Phục hồi WakeLock tự động khi tab quay lại trạng thái Active
-    document.addEventListener('visibilitychange', async () => {
-        if (wakeLock !== null && document.visibilityState === 'visible' && CFG.keepAwake) {
-            wakeLock = await navigator.wakeLock.request('screen');
-        }
-    });
-
-    initConsole();
-
-    // ==========================================
-    // --- LOGIC AUTO CRASH (NHẬN DIỆN & CƯỢC) ---
-    // ==========================================
-
-    let previousHistorySnapshot = "";
-    let isWaitingForRoundResult = false; 
-    let isProcessingResult = false; 
-    let winToastDetected = false;   
-    let forceTestCondition = false; 
-
-    // Cập nhật đếm ngược mỗi giây
-    setInterval(() => {
-        const countdownEl = document.getElementById('bfc-countdown');
-        if (countdownEl && CFG.autoRefresh) {
-            let timeLeft = Math.max(0, 300000 - (Date.now() - scriptStartTime));
-            let m = Math.floor(timeLeft / 60000).toString().padStart(2, '0');
-            let s = Math.floor((timeLeft % 60000) / 1000).toString().padStart(2, '0');
-            countdownEl.innerText = `(${m}:${s})`;
-        } else if (countdownEl) {
-            countdownEl.innerText = "";
-        }
-    }, 1000);
-
-    setInterval(() => {
-        if (!isWaitingForRoundResult || winToastDetected) return;
-        
-        const bodyText = document.body.textContent || "";
-        if (bodyText.includes("Successfully cashed out at")) {
-            winToastDetected = true;
-            addLog("🎯 Đã bắt được thông báo Cashout thành công!", "#69ff94");
-        }
-    }, 250);
-
-    function getHistoryElements() {
-        const historyContainer = document.querySelector('.lastestHistory');
-        if (!historyContainer) return [];
-        return historyContainer.querySelectorAll('.gameLatestItem');
-    }
-
-    function getHistorySnapshot(items) {
-        let snap = "";
-        let start = Math.max(0, items.length - 5);
-        for(let i = items.length - 1; i >= start; i--) {
-            snap += items[i].innerText.trim() + "|";
-        }
-        return snap;
-    }
-
-    function updateLiveHistoryUI(items) {
-        if (!liveHistoryEl) return;
-        let displayArr = [];
-        let start = Math.max(0, items.length - 8);
-        for(let i = items.length - 1; i >= start; i--) {
-            let text = items[i].innerText.trim();
-            let val = parseFloat(text);
-            if(val === 1) displayArr.push(`<span style="color: #ff4785; font-weight: bold;">${text}</span>`);
-            else displayArr.push(text);
-        }
-        liveHistoryEl.innerHTML = displayArr.join("<br>");
-    }
-
-    function findButtonByText(targetText) {
-        const elements = document.querySelectorAll('button, div, span, a, p');
-        for (let i = elements.length - 1; i >= 0; i--) {
-            const el = elements[i];
-            const text = (el.innerText || el.textContent || "").trim();
-            if (text.toLowerCase() === targetText.toLowerCase()) {
-                if (el.offsetWidth > 0 && el.offsetHeight > 0) return el.closest('button') || el;
-            }
-        }
-        return null;
-    }
-
-    function setReactInputValue(inputElement, value) {
-        try {
-            const nativeInputValueSetter = Object.getOwnPropertyDescriptor(window.HTMLInputElement.prototype, 'value').set;
-            nativeInputValueSetter.call(inputElement, value);
-            
-            inputElement.dispatchEvent(new Event('input', { bubbles: true }));
-            inputElement.dispatchEvent(new Event('change', { bubbles: true }));
-            
-            inputElement.focus();
-            inputElement.blur();
-            
-            return true;
-        } catch (e) {
-            console.error("Lỗi khi set React Input:", e);
-            return false;
-        }
-    }
-
-    function getAutoCashoutInput() {
-        const inputs = document.querySelectorAll('input.input-module-scss-module__SixybW__input');
-        for(let i = 0; i < inputs.length; i++) {
-            let parentWrapper = inputs[i].closest('.gameBetInput') || inputs[i].parentElement.parentElement.parentElement;
-            if (parentWrapper && parentWrapper.innerText.toLowerCase().includes("auto cashout")) {
-                return inputs[i];
-            }
-        }
-        if (inputs.length >= 2) return inputs[1]; 
-        return null;
-    }
-
-    function getBetAmountInput() {
-        const inputs = document.querySelectorAll('input.input-module-scss-module__SixybW__input');
-        for(let i = 0; i < inputs.length; i++) {
-            let parentWrapper = inputs[i].closest('.gameBetInput') || inputs[i].parentElement.parentElement.parentElement;
-            if (parentWrapper && parentWrapper.innerText.toLowerCase().includes("bet amount")) {
-                return inputs[i];
-            }
-        }
-        if (inputs.length >= 1) return inputs[0]; 
-        return null;
-    }
-
-    // Lấy thông tin user
-    async function fetchUserData() {
-        try {
-            let headers = { 'Accept': 'application/json' };
-            const appToken = await getAuthToken();
-            if (appToken && appToken !== "NOT_FOUND") {
-                headers['x-auth-token'] = appToken;
-            }
-
-            const response = await fetch(APP_URLS.apiUser, {
-                method: 'GET',
-                headers: headers,
-                credentials: 'include' 
-            });
-            if (response.ok) {
-                const data = await response.json();
-                if (data.success) {
-                    return {
-                        balance: (data.wallet && data.wallet.balances) ? data.wallet.balances.FLIPCOINS : 0,
-                        username: (data.profile && data.profile.username) ? data.profile.username : ((data.user && data.user.robloxUsername) ? data.user.robloxUsername : 'Unknown')
-                    };
-                }
-            }
-        } catch (e) {
-            console.error("Lỗi khi fetch API /api/user:", e);
-        }
-        return null;
-    }
-
-    async function updateBalanceUI() {
-        const userData = await fetchUserData();
-        if (userData !== null) {
-            currentBalance = userData.balance;
-            currentUsername = userData.username;
-            const balEl = document.getElementById('bfc-balance-display');
-            if (balEl) balEl.innerText = `💰 Số dư: ${currentBalance.toFixed(2)}`;
-        }
-    }
-
-    function setInitialCashout(attempts = 0) {
-        const targetInput = getAutoCashoutInput();
-        if (targetInput) {
-            let isSet = setReactInputValue(targetInput, CFG.autoCashout);
-            if(isSet) {
-                addLog(`✓ Đã điền sẵn Auto Cashout ban đầu: ${CFG.autoCashout}`, "#69ff94");
-            } else {
-                addLog("⚠ Không thể kích hoạt React Input.", "#ffeb3b");
-            }
-        } else {
-            if (attempts < 10) {
-                setTimeout(() => setInitialCashout(attempts + 1), 1000);
-            } else {
-                addLog("⚠ Không tìm thấy ô Auto Cashout. Hãy set bằng tay.", "#ff5252");
-            }
-        }
-    }
-
-    async function executeBet() {
-        if (isWaitingForRoundResult || isProcessingResult) return;
-        isWaitingForRoundResult = true; 
-        winToastDetected = false; 
-        
-        setMainStatus("⚡ Thấy x1 chuẩn bị bet...", "#ffeb3b");
-        addLog("Thấy x1 chuẩn bị bet...", "#ffeb3b");
-
-        let displayBalStr = "Đang tải...";
-
-        const userData = await fetchUserData();
-        if (userData !== null && userData.balance > 0) {
-            currentBalance = userData.balance;
-            currentUsername = userData.username;
-            
-            const percentStr = CFG.betPercent;
-            const percent = parseFloat(percentStr) / 100;
-            
-            const betAmountNum = Math.floor(currentBalance * percent);
-            const betAmount = betAmountNum.toString();
-            
-            displayBalStr = (currentBalance - betAmountNum).toFixed(2); 
-            
-            const betInput = getBetAmountInput();
-            
-            if (betInput) {
-                let isSet = setReactInputValue(betInput, betAmount);
-                if (isSet) {
-                    addLog(`✓ Đã điền Bet Amount: ${betAmount} (${percentStr}% số dư)`, "#69ff94");
-                } else {
-                    addLog("⚠ Lỗi nhập số tiền cược. Chờ thủ công hoặc thử lại.", "#ffeb3b");
-                }
-            } else {
-                addLog("⚠ Không tìm thấy ô nhập số tiền cược.", "#ffeb3b");
-            }
-        } else {
-            addLog("⚠ Không thể lấy số dư hoặc số dư = 0.", "#ffeb3b");
-        }
-
-        const targetInput = getAutoCashoutInput();
-        if (targetInput) {
-            setReactInputValue(targetInput, CFG.autoCashout);
-        }
-
-        setTimeout(() => {
-            const joinBtn = findButtonByText('Join game') || findButtonByText('Join next game') || findButtonByText('Place Bet');
-            
-            if (joinBtn && !joinBtn.disabled) {
-                joinBtn.click();
-                setMainStatus(`💸 Đã cược! Chờ kết quả mốc ${CFG.autoCashout}x`, "#2196f3");
-                addLog(`Đã Join Game (Mục tiêu: ${CFG.autoCashout}x)`, "#2196f3");
-                
-                const formatPayload = `--------------------------------------\nBET PLACED | ( ${displayBalStr} )\n--------------------------------------`;
-                sendWebhook(`🚀 Đã đặt cược (${CFG.autoCashout}x)`, formatPayload);
-                
-                updateBalanceUI();
-            } else {
-                setMainStatus("❌ Lỗi: Không thể nhấn nút Join", "#ff5252");
-                addLog("Nút Join Game không có sẵn hoặc bị mờ", "#ff5252");
-                isWaitingForRoundResult = false; 
-                updateWaitingStatusLabel(true); 
-            }
-        }, 400);
-    }
-
-    function checkLogic() {
-        if (!CFG.enabled) return;
-
-        // --- CƠ CHẾ HARD REFRESH MỖI 5 PHÚT ---
-        if (CFG.autoRefresh && !isWaitingForRoundResult && !isProcessingResult && (Date.now() - scriptStartTime > 300000)) {
-            addLog("🔄 Đạt mốc 5 phút. Tự động tải lại trang...", "#00bcd4");
-            scriptStartTime = Date.now(); 
-            setTimeout(() => window.location.reload(), 1000); 
-            return;
-        }
-
-        if (CFG.autoRefresh && !isWaitingForRoundResult && !isProcessingResult && (Date.now() - lastHistoryUpdateTime > 120000)) {
-            addLog("⚠ Phát hiện trang bị treo (quá 2 phút không có ván mới). Đang làm mới...", "#ff5252");
-            lastHistoryUpdateTime = Date.now(); 
-            setTimeout(() => window.location.reload(), 1500);
-            return;
-        }
-
-        const items = getHistoryElements();
-        if (items.length < 2) return; 
-
-        updateLiveHistoryUI(items);
-
-        const currentSnapshot = getHistorySnapshot(items);
-        const isNewRound = currentSnapshot !== previousHistorySnapshot;
-
-        if (isNewRound || forceTestCondition) {
-            if (isNewRound) {
-                previousHistorySnapshot = currentSnapshot;
-                lastHistoryUpdateTime = Date.now(); 
-            }
-            
-            // Lấy kết quả mới nhất từ cuối danh sách lên
-            const latestCrashStr = items[items.length - 1].innerText.trim();
-            const latestCrashNum = parseFloat(latestCrashStr);
-            const targetCashoutNum = parseFloat(CFG.autoCashout);
-
-            let count1s = 0;
-            let start = Math.max(0, items.length - 10);
-            for (let i = items.length - 1; i >= start; i--) {
-                if (parseFloat(items[i].innerText) === 1) {
-                    count1s++;
-                } else {
-                    break;
-                }
-            }
-
-            if (forceTestCondition && !isWaitingForRoundResult) {
-                count1s = 2; 
-                forceTestCondition = false;
-            }
-
-            if (isNewRound && count1s === 3) {
-                addLog("⚠ Phát hiện 3 lần nổ 1.00 liên tiếp!", "#ff9800");
-                
-                const balStr = currentBalance > 0 ? currentBalance.toFixed(2) : "0.00";
-                const formatPayload = `--------------------------------------\nWARNING 3x 1.00 | ( ${balStr} )\n--------------------------------------`;
-                sendWebhook("⚠️ Cảnh báo chuỗi Crash Nguy hiểm", formatPayload);
-            }
-
-            if (isWaitingForRoundResult) {
-                isWaitingForRoundResult = false;
-                isProcessingResult = true; 
-                
-                const isWin = winToastDetected || (latestCrashNum >= targetCashoutNum);
-
-                setMainStatus("⏳ Đang chờ hệ thống cập nhật số dư (2s)...", "#ffeb3b");
-
-                setTimeout(async () => {
-                    const userData = await fetchUserData();
-                    if (userData !== null) {
-                        currentBalance = userData.balance;
-                        currentUsername = userData.username;
-                    }
-                    
-                    const balStr = currentBalance.toFixed(2);
-
-                    if (isWin) {
-                        setMainStatus(`🎉 WIN! Nổ ở ${latestCrashStr}x`, "#69ff94");
-                        addLog(`Thắng ván cược! (Nổ: ${latestCrashStr}x)`, "#69ff94");
-                        
-                        const formatPayload = `--------------------------------------\nWIN | ( ${balStr} )\n--------------------------------------`;
-                        sendWebhook(`✅ Auto Crash: WIN (${latestCrashStr}x)`, formatPayload);
-                    } else {
-                        setMainStatus(`💀 LOSE! Nổ ở ${latestCrashStr}x`, "#ff5252");
-                        addLog(`Thua ván cược. (Nổ: ${latestCrashStr}x)`, "#ff5252");
-                        
-                        const formatPayload = `--------------------------------------\nLOST | ( ${balStr} )\n--------------------------------------`;
-                        sendWebhook(`❌ Auto Crash: LOSE (${latestCrashStr}x)`, formatPayload);
-                    }
-                    
-                    updateBalanceUI(); 
-                    
-                    isProcessingResult = false; 
-                    winToastDetected = false;
-
-                    setTimeout(() => {
-                        if (CFG.enabled) updateWaitingStatusLabel(true);
-                    }, 1500);
-                }, 2000);
-                
-                return; 
-            }
-
-            if (!isProcessingResult && !isWaitingForRoundResult) {
-                if (CFG.mode === 'safe') {
-                    if (count1s >= 2) {
-                        executeBet();
-                    } else {
-                        updateWaitingStatusLabel(false, count1s);
-                    }
-                } else if (CFG.mode === 'risk') {
-                    if (count1s >= 1) {
-                        executeBet();
-                    } else {
-                        updateWaitingStatusLabel(false, 0);
-                    }
-                }
-            }
-        }
-    }
-
-    setTimeout(() => {
-        setInitialCashout();
-        updateBalanceUI();
-        setInterval(updateBalanceUI, 5000); 
-
-        if (CFG.enabled) updateWaitingStatusLabel(true);
-        if (CFG.keepAwake) toggleWakeLock(true);
-    }, 2000);
-
-    setInterval(checkLogic, 1000);
-
-})();
+#!/data/data/com.termux/files/usr/bin/bash
+set -u
+
+REPO="AinsworthNecco/Lychkin"
+BRANCH="main"
+PORT="${PORT:-8787}"
+STATE_DIR="${PHONEHOST_DIR:-$HOME/.phonehost}"
+mkdir -p "$STATE_DIR"
+
+AUTH_HEADER=()
+if [ -n "${GITHUB_TOKEN:-}" ]; then
+  AUTH_HEADER=(-H "Authorization: Bearer $GITHUB_TOKEN")
+fi
+
+fetch_raw() {
+  local file_path="$1"
+  local out_path="$2"
+  curl -fsSL \
+    -H "Accept: application/vnd.github.v3.raw" \
+    "${AUTH_HEADER[@]}" \
+    "https://api.github.com/repos/$REPO/contents/$file_path?ref=$BRANCH" \
+    -o "$out_path"
+}
+
+echo "=== PhoneHost Bootstrapper ==="
+
+# 1. Keep CPU awake on Termux
+command -v termux-wake-lock >/dev/null 2>&1 && termux-wake-lock || true
+
+# 2. Install only missing Termux packages
+MISSING=()
+command -v curl >/dev/null 2>&1 || MISSING+=(curl)
+command -v node >/dev/null 2>&1 || MISSING+=(nodejs-lts)
+command -v cloudflared >/dev/null 2>&1 || MISSING+=(cloudflared)
+[ -f "${PREFIX:-/usr}/etc/resolv.conf" ] || MISSING+=(resolv-conf)
+
+if [ ${#MISSING[@]} -gt 0 ]; then
+  echo "[*] Installing missing packages: ${MISSING[*]}"
+  pkg update -y && pkg install -y "${MISSING[@]}"
+fi
+
+if [ -d "${PREFIX:-/data/data/com.termux/files/usr}/etc" ] && [ ! -s "${PREFIX:-/data/data/com.termux/files/usr}/etc/resolv.conf" ]; then
+  printf "nameserver 1.1.1.1\nnameserver 8.8.8.8\n" > "${PREFIX}/etc/resolv.conf"
+fi
+
+# 3. Setup Download/Server folder
+if [ ! -d "$HOME/storage/downloads" ] && command -v termux-setup-storage >/dev/null 2>&1; then
+  echo "[*] Xin quyen truy cap bo nho (Download/Server)... Bam Allow tren dien thoai neu co popup."
+  termux-setup-storage || true
+  for _ in 1 2 3 4 5; do
+    [ -d "$HOME/storage/downloads" ] && break
+    sleep 1
+  done
+fi
+
+if [ -d "$HOME/storage/downloads" ]; then
+  ROOT_DIR="$HOME/storage/downloads/Server"
+else
+  echo "[!] Khong truy cap duoc storage/downloads, tam dung $HOME/Server"
+  ROOT_DIR="$HOME/Server"
+fi
+mkdir -p "$ROOT_DIR"
+export PHONEHOST_DIR="$STATE_DIR"
+export PHONEHOST_ROOT="$ROOT_DIR"
+
+# 4. Resolve Discord Webhook (env > saved file > one-time prompt)
+WEBHOOK_FILE="$STATE_DIR/webhook"
+if [ -n "${WEBHOOK_URL:-}" ]; then
+  printf "%s" "$WEBHOOK_URL" > "$WEBHOOK_FILE"
+elif [ ! -s "$WEBHOOK_FILE" ] && [ -r /dev/tty ]; then
+  printf "[?] Nhap Discord Webhook URL (Enter de bo qua, luu 1 lan duy nhat): " > /dev/tty
+  IFS= read -r input_wh < /dev/tty || input_wh=""
+  if [ -n "$input_wh" ]; then
+    printf "%s" "$input_wh" > "$WEBHOOK_FILE"
+  fi
+fi
+
+# 5. Pull latest panel files via GitHub API (no CDN cache)
+echo "[*] Downloading latest panel from GitHub API..."
+fetch_raw "panel.mjs" "$STATE_DIR/panel.mjs"
+fetch_raw "panel.html" "$STATE_DIR/panel.html"
+
+send_discord() {
+  local tunnel_url="$1"
+  local wh=""
+  [ -s "$WEBHOOK_FILE" ] && wh="$(cat "$WEBHOOK_FILE" | tr -d '\r\n')"
+  if [ -z "$wh" ] && [ -s "$STATE_DIR/config.json" ]; then
+    wh="$(node -e "try{console.log(JSON.parse(require('fs').readFileSync('$STATE_DIR/config.json','utf8')).webhookUrl||'')}catch{}" 2>/dev/null || true)"
+  fi
+  [ -z "$wh" ] && return 0
+
+  local model="Android"
+  command -v getprop >/dev/null 2>&1 && model="$(getprop ro.product.model 2>/dev/null || echo Android)"
+  node -e '
+    const [url, tunnel, model, root] = process.argv.slice(1);
+    fetch(url, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        embeds: [{
+          title: "PhoneHost Online",
+          description: `**Web Panel:** ${tunnel}\n**Device:** \`${model}\`\n**Folder:** \`${root}\``,
+          color: 0x3b82f6,
+          timestamp: new Date().toISOString()
+        }]
+      })
+    }).catch(() => {});
+  ' "$wh" "$tunnel_url" "$model" "$ROOT_DIR"
+}
+
+PANEL_PID=""
+CF_PID=""
+cleanup() {
+  pkill -P $$ 2>/dev/null || true
+  [ -n "$CF_PID" ] && kill "$CF_PID" 2>/dev/null || true
+  [ -n "$PANEL_PID" ] && kill "$PANEL_PID" 2>/dev/null || true
+}
+trap cleanup EXIT INT TERM
+
+# 6. Keep panel alive in background
+(
+  while true; do
+    PORT="$PORT" HOST="127.0.0.1" node "$STATE_DIR/panel.mjs"
+    echo "[!] Panel exited, restarting in 2s..."
+    sleep 2
+  done
+) &
+PANEL_PID=$!
+
+echo "[*] Panel local: http://127.0.0.1:$PORT"
+echo "[*] Workspace  : $ROOT_DIR"
+echo "[*] Starting Cloudflare Quick Tunnel..."
+
+# 7. Run cloudflared and capture tunnel URL
+export GODEBUG=netdns=go
+while true; do
+  SENT_URL=""
+  cloudflared tunnel --edge-ip-version 4 --url "http://127.0.0.1:$PORT" 2>&1 | while IFS= read -r line; do
+    echo "$line"
+    if [ -z "$SENT_URL" ]; then
+      url="$(printf "%s" "$line" | grep -oE 'https://[a-zA-Z0-9-]+\.trycloudflare\.com' | head -n 1 || true)"
+      if [ -n "$url" ]; then
+        SENT_URL="$url"
+        printf "%s" "$url" > "$STATE_DIR/tunnel_url"
+        echo ""
+        echo "=========================================="
+        echo " PUBLIC URL: $url"
+        echo "=========================================="
+        echo ""
+        send_discord "$url"
+      fi
+    fi
+  done
+  echo "[!] Tunnel disconnected, reconnecting in 5s..."
+  sleep 5
+done
